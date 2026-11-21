@@ -340,6 +340,8 @@ async fn new_tab(app: AppHandle, url: Option<String>, private: Option<bool>) -> 
             if let Some(rest) = title.strip_prefix("\u{200b}tweax-key:") {
                 let combo = rest.rsplit_once(':').map(|(c, _)| c).unwrap_or(rest);
                 let _ = key_handle.emit("page-key", combo.to_string());
+            } else if let Some(rest) = title.strip_prefix("\u{200b}tweax-audio:") {
+                let _ = key_handle.emit("tab-audio", serde_json::json!({ "id": id, "playing": rest.starts_with('1') }));
             }
         })
         .on_download(move |_wv, event| {

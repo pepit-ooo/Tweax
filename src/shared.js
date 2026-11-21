@@ -193,6 +193,8 @@
     tintCustom: hexOk,
     glass: (v) => typeof v === "number" && v >= 0 && v <= 100,
     hwAccel: isBool,
+    sleepTabs: isBool,
+    sleepMins: (v) => typeof v === "number" && v >= 1 && v <= 240,
     dlAsk: isBool,
     bookmarks: (v) => isArr(v) && v.length <= 5000 && v.every((b) => isObj(b) && isStr(b.url)),
     history: (v) => isArr(v) && v.length <= 20000 && v.every((b) => isObj(b) && isStr(b.url)),

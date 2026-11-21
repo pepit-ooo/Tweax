@@ -345,4 +345,33 @@
       sendKey(combo);
     }
   }, true);
+
+  // Signale à Tweax si la page joue du son ou utilise le micro/la caméra (pour ne pas la mettre en veille).
+  {
+    const streams = new Set();
+    try {
+      const md = navigator.mediaDevices;
+      if (md && md.getUserMedia) {
+        const gum = md.getUserMedia.bind(md);
+        md.getUserMedia = (...a) => gum(...a).then((st) => { streams.add(st); return st; });
+      }
+    } catch (_) {}
+    let lastAudio = -1;
+    const poll = () => {
+      let on = false;
+      try {
+        for (const m of document.querySelectorAll("video,audio")) {
+          if (!m.paused && !m.ended && !m.muted && m.volume > 0 && m.readyState > 2) { on = true; break; }
+        }
+        if (!on) for (const st of streams) if (st.getTracks().some((t) => t.readyState === "live")) { on = true; break; }
+      } catch (_) {}
+      const v = on ? 1 : 0;
+      if (v === lastAudio) return;
+      lastAudio = v;
+      const prev = document.title;
+      document.title = "\u200btweax-audio:" + v + ":" + Date.now();
+      setTimeout(() => { document.title = prev; }, 0);
+    };
+    setInterval(poll, 4000);
+  }
 })();
