@@ -25,6 +25,10 @@
   html.tl body { background: var(--bg-tl) !important; }
   #homeframe { display: none; position: fixed; left: var(--rail); top: var(--top); width: calc(100vw - var(--rail)); height: calc(100vh - var(--top)); border: 0; background: transparent; z-index: 1; color-scheme: normal; }
   body.home-ui #homeframe { display: block; }
+  #musicframe { display: none; position: fixed; left: var(--rail); top: var(--top); width: calc(100vw - var(--rail)); height: calc(100vh - var(--top)); border: 0; background: transparent; z-index: 2; color-scheme: normal; }
+  body.music-open #musicframe { display: block; }
+  body.panel-open #musicframe { left: calc(var(--rail) + var(--panel)); width: calc(100vw - var(--rail) - var(--panel)); }
+  body.zen #musicframe { left: 0; top: 0; width: 100vw; height: 100vh; }
   body.panel-open #homeframe { left: calc(var(--rail) + var(--panel)); width: calc(100vw - var(--rail) - var(--panel)); }
   body.zen #homeframe { left: 0; top: 0; width: 100vw; height: 100vh; }
   [data-theme="blanc"] img[src="logo.png"] { filter: invert(1); }
@@ -112,6 +116,7 @@
   .sg .t b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sg .t small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sg .k { color: var(--muted); font-size: 11px; flex: none; }
+  .ri.mini-on::after { content: ""; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; }
   .ri.dl-busy::after { content: ""; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: #3b82f6; }
   .dl { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; }
   .dl:hover { background: var(--hover); }
@@ -179,6 +184,7 @@
   .tab:hover { background: var(--hover); }
   .tab.active { background: var(--glass2); color: var(--text); border-color: var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.18); }
   .tab img { width: 15px; height: 15px; border-radius: 4px; flex: none; }
+  .tab > svg.mi { width: 15px; height: 15px; flex: none; }
   .tab .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab .x { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; opacity: 0; }
   .tab:hover .x, .tab.active .x { opacity: .8; }
@@ -318,6 +324,7 @@
 </head>
 <body>
 <iframe id="homeframe" src="home.html" allowtransparency="true" tabindex="-1"></iframe>
+<iframe id="musicframe" allowtransparency="true"></iframe>
   
   <nav id="rail"></nav>
 
@@ -365,7 +372,7 @@
 <script src="shared.js"></script>
 <script>
   const { invoke } = window.__TAURI__.core;
-  const { listen } = window.__TAURI__.event;
+  const { listen, emit } = window.__TAURI__.event;
   const $ = (s) => document.querySelector(s);
   const urlInput = $("#url");
 
@@ -378,6 +385,7 @@
     down: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>',
     mask: '<svg viewBox="0 0 24 24"><path d="M3 11c2-4 16-4 18 0v2c0 3-3 5-5 5-1.5 0-2-1-4-1s-2.5 1-4 1c-2 0-5-2-5-5z"/><circle cx="8.5" cy="12" r="1.3"/><circle cx="15.5" cy="12" r="1.3"/></svg>',
     search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+    music: '<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -387,7 +395,10 @@
     lockc: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   };
 
-  const host = (u) => { if (u === "about:blank") return "Page vide"; try { return new URL(u).hostname || u; } catch { return u; } };
+  const MUSIC_URL = "tweax://music";
+  const MUSIC_NAME = "TweaxMusique";
+  const isMusic = (u) => u === MUSIC_URL;
+  const host = (u) => { if (u === MUSIC_URL) return MUSIC_NAME; if (u === "about:blank") return "Page vide"; try { return new URL(u).hostname || u; } catch { return u; } };
   const isHome = (u) => { try { const x = new URL(u); return x.host === location.host && x.pathname === "/home.html"; } catch { return false; } };
   const fav = (u) => `https://icons.duckduckgo.com/ip3/${host(u)}.ico`;
   const pretty = (u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -424,6 +435,9 @@
     } catch (e) { upd.state = "error"; upd.msg = String(e); updRefresh(); }
   }
   let settings = null;
+  let musicOpen = false;
+  let miniOn = false;
+  let musicLast = null;
 
   let theme = TX.getTheme();
   let bookmarks = store.get("bookmarks", []);
@@ -441,6 +455,7 @@
     const win = TX.applyTint(theme);
     TX.applyAccent();
     document.documentElement.classList.toggle("tl", translucent);
+    sendTheme();
     clearTimeout(tintTimer);
     tintTimer = setTimeout(() => invoke("set_tint", { dark: theme === "noir", tint: translucent ? win : null }).catch(() => {}), 60);
   };
@@ -463,6 +478,7 @@
     mk(ICONS.star, "Favoris", is("bookmarks"), () => togglePanel({ kind: "bookmarks" }));
     mk(ICONS.clock, "Historique", is("history"), () => togglePanel({ kind: "history" }));
     mk(ICONS.down, "Téléchargements", is("downloads"), () => togglePanel({ kind: "downloads" }), downloads.some((d) => d.state === "progress") ? "dl-busy" : "");
+    mk(ICONS.music, "Musique", musicOpen, () => toggleMusic(), miniOn ? "mini-on" : "");
     mk(ICONS.mask, "Nouvel onglet privé", false, () => userTab({ private: true }));
     rail.insertAdjacentHTML("beforeend", '<div class="sep"></div>');
 
@@ -664,6 +680,102 @@
       window.addEventListener("blur", up);
     });
   }
+
+  const musicFrame = $("#musicframe");
+
+  // La page Musique est servie par musique.paradyserp.fr (vraie origine https : le lecteur YouTube n'y est pas bloqué).
+  // Si le site est injoignable, on retombe sur la copie locale (music.html) au bout de 8 s.
+  const MUSIC_ORIGIN = "https://musique.paradyserp.fr";
+  let musicRemote = true, musicReady = false, musicTimer = 0;
+  const toMusic = (m) => { if (musicFrame.contentWindow) musicFrame.contentWindow.postMessage(m, musicRemote ? MUSIC_ORIGIN : "*"); };
+  const loadMusicFrame = () => {
+    musicRemote = true; musicReady = false;
+    musicFrame.setAttribute("src", MUSIC_ORIGIN + "/music.html?v=" + Date.now()); // ?v= : contourne le cache, la dernière version de la page s'affiche toujours
+    clearTimeout(musicTimer);
+    musicTimer = setTimeout(() => { if (!musicReady) { musicRemote = false; musicFrame.setAttribute("src", "music.html"); } }, 8000);
+  };
+  // Couleurs / transparence du navigateur, transmises à la page distante (elle n'a pas accès à notre stockage).
+  const themePayload = () => ({ t: "theme", tl: translucent, store: { theme: TX.getTheme(), tint: TX.getTint(), tintCustom: TX.getCustomTint(), glass: TX.getGlass(), accent: TX.getAccent() } });
+  const sendTheme = () => { try { if (musicReady) toMusic(themePayload()); } catch {} };
+  // Première ouverture sur le nouveau site : on y recopie la bibliothèque / les playlists déjà stockées en local (une seule fois).
+  const migrateMusic = () => {
+    try {
+      if (!musicRemote || localStorage.getItem("mx.migrated")) return;
+      const data = {};
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("mx.") && k !== "mx.migrated") data[k] = localStorage.getItem(k); }
+      localStorage.setItem("mx.migrated", "1");
+      if (data["mx.added"] || data["mx.playlists"]) toMusic({ t: "music-import", data });
+    } catch {}
+  };
+
+  async function applyMusic(on) {
+    if (on === musicOpen) return;
+    musicOpen = on;
+    if (on) {
+      if (settings) await closeSettings();
+      if (panel) await closePanel();
+      if (!musicFrame.getAttribute("src")) loadMusicFrame();
+      document.body.classList.add("music-open");
+      lockNative("music", true);
+    } else {
+      document.body.classList.remove("music-open");
+      lockNative("music", false);
+    }
+    renderRail();
+  }
+  // La musique vit dans un onglet virtuel « TweaxMusique » (tweax://music) : afficher/masquer = activer/quitter cet onglet.
+  let prevTabId = null;
+  async function openMusicTab() {
+    let t = tabs.find((x) => isMusic(x.url));
+    if (!t) t = lazyTab(MUSIC_URL, false);
+    const c = tabs.find((x) => x.id === activeId);
+    if (c && !isMusic(c.url)) prevTabId = c.id;
+    activeId = t.id;
+    lastMode = "";
+    render();
+  }
+  async function setMusic(on) {
+    if (on) return openMusicTab();
+    if (!musicOpen) return;
+    const back = tabs.find((t) => t.id === prevTabId && !isMusic(t.url)) || tabs.find((t) => !isMusic(t.url));
+    if (back) await activate(back.id); else await userTab();
+  }
+  const toggleMusic = () => setMusic(!musicOpen);
+
+  function setMini(on) {
+    miniOn = on;
+    toMusic({ t: "mini-state", on });
+    renderRail();
+  }
+
+  window.addEventListener("message", async (e) => {
+    if (e.source !== musicFrame.contentWindow || !e.data) return;
+    if (musicRemote && e.origin !== MUSIC_ORIGIN) return;
+    const d = e.data;
+    if (d.t === "music-ready") {
+      musicReady = true; clearTimeout(musicTimer);
+      sendTheme();
+      if (d.empty) migrateMusic();
+      toMusic({ t: "mini-state", on: miniOn });
+      if (musicLast) toMusic({ t: "music-state", s: musicLast });
+    }
+    if (d.t === "music-state") {
+      musicLast = d.s;
+      emit("music-sync", { src: "ui", s: d.s }).catch(() => {});
+    }
+    if (d.t === "music-mini") {
+      const on = d.on ? await invoke("mini_open").catch(() => false) : (await invoke("mini_close").catch(() => {}), false);
+      setMini(!!on);
+    }
+  });
+
+  listen("music-sync", ({ payload }) => {
+    if (!payload || payload.src !== "mini") return;
+    musicLast = payload.s;
+    toMusic({ t: "music-state", s: payload.s });
+  });
+  listen("music-req", () => { if (musicLast) emit("music-sync", { src: "ui", s: musicLast }).catch(() => {}); });
+  listen("mini-state", ({ payload }) => setMini(!!payload));
 
   async function togglePanel(p) {
     if (panel && panel.kind === p.kind && panel.key === p.key) return closePanel();
@@ -1646,7 +1758,7 @@
 
   function updateStar() {
     const cur = tabs.find((t) => t.id === activeId);
-    $("#star").classList.toggle("on", !!cur && !isHome(cur.url) && bookmarks.some((b) => b.url === cur.url));
+    $("#star").classList.toggle("on", !!cur && !isHome(cur.url) && !isMusic(cur.url) && bookmarks.some((b) => b.url === cur.url));
   }
 
   setTimeout(() => { if (TX.store.get("autoCheckUpdates", true)) checkUpdate(); }, 4000);
@@ -1672,6 +1784,7 @@
     const home = !t.url || isHome(t.url);
     const h = home ? (t.private ? "Onglet privé" : "Nouvel onglet") : host(t.url);
     el.innerHTML = (t.private ? ICONS.mask.replace("<svg", '<svg class="pv"')
+                  : isMusic(t.url) ? ICONS.music.replace("<svg", '<svg class="mi"')
                   : home ? '<img src="logo.png" alt="">'
                   : t.loading ? '<div class="spin"></div>'
                   : `<img src="${fav(t.url)}" onerror="this.style.visibility='hidden'">`)
@@ -1757,7 +1870,9 @@
     if (!same) wrap.replaceChildren(...ordered, plusBtn);
 
     const cur = tabs.find((t) => t.id === activeId);
-    if (cur && document.activeElement !== urlInput) urlInput.value = isHome(cur.url) || isBlank(cur.url) ? "" : pretty(cur.url);
+    const onMusic = !!cur && isMusic(cur.url);
+    if (onMusic !== musicOpen) applyMusic(onMusic);
+    if (cur && document.activeElement !== urlInput) urlInput.value = onMusic ? MUSIC_NAME : isHome(cur.url) || isBlank(cur.url) ? "" : pretty(cur.url);
     $("#lock").style.opacity = cur && cur.url.startsWith("https://") ? 1 : .35;
     const onHome = !!cur && (!cur.url || isHome(cur.url));
     document.body.classList.toggle("home", onHome);
@@ -1767,7 +1882,7 @@
     if (onHome && hf.getAttribute("src") !== wantHome) hf.setAttribute("src", wantHome);
     const mode = cur ? (onHome ? "h" : "n") + cur.id : "";
     if (cur) cur.lastActive = Date.now();
-    if (cur && cur.lazy && !onHome) {
+    if (cur && cur.lazy && !onHome && !onMusic) {
       lastMode = "";
       if (!cur.pending && !settings && !afillOpen && overlays.size === 0) {
         if (!onHome) invoke("hide_tabs_quiet").catch(() => {});
@@ -1775,7 +1890,7 @@
       }
     } else if (cur && mode !== lastMode) {
       lastMode = mode;
-      if (!settings && !afillOpen && overlays.size === 0) invoke(onHome ? "hide_all_tabs_cmd" : "switch_tab", onHome ? {} : { id: cur.id }).catch(() => {});
+      if (!settings && !afillOpen && overlays.size === 0) invoke(onHome || onMusic ? "hide_all_tabs_cmd" : "switch_tab", onHome || onMusic ? {} : { id: cur.id }).catch(() => {});
     }
     updateStar();
     refreshKey();
@@ -1794,6 +1909,7 @@
 
   async function newTab(url, opts = {}) {
     const priv = !!opts.private;
+    if (url && isMusic(url)) return openMusicTab();
     if (!url) {
       const vt = lazyTab("", opts.pinned);
       vt.private = priv;
@@ -1888,6 +2004,7 @@
     const gone = tabs.find((t) => t.id === id);
     if (!gone) return;
     if (!gone.private && !isHome(gone.url)) { closedStack.push({ url: gone.url, pinned: gone.pinned }); if (closedStack.length > 20) closedStack.shift(); }
+    if (isMusic(gone.url)) toMusic({ t: "music-stop" });
     if (gone.pending) { try { await gone.pending; } catch {} }
     if (!gone.lazy) await invoke("close_tab", { id: gone.id });
     const i = tabs.indexOf(gone);
@@ -2090,6 +2207,11 @@
   });
 
   urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && activeId !== null && /^(tweaxmusique|tweax:\/\/music)$/i.test(urlInput.value.trim())) {
+      openMusicTab();
+      urlInput.blur();
+      return;
+    }
     if (e.key === "Enter" && activeId !== null) {
       const target = TX.resolve(urlInput.value);
       if (target) tabCmd("navigate", { id: activeId, url: target });
@@ -2100,7 +2222,7 @@
   });
   urlInput.addEventListener("focus", () => {
     const cur = tabs.find((t) => t.id === activeId);
-    if (cur) urlInput.value = isHome(cur.url) || isBlank(cur.url) ? "" : cur.url;
+    if (cur) urlInput.value = isMusic(cur.url) ? MUSIC_NAME : isHome(cur.url) || isBlank(cur.url) ? "" : cur.url;
     urlInput.select();
   });
   urlInput.addEventListener("blur", render);

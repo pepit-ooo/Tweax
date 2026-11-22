@@ -17,6 +17,9 @@ const RAIL_W: f64 = 58.0;
 const TOP_H: f64 = 94.0;
 const PANEL_W: f64 = 380.0;
 const ZEN_MS: f64 = 240.0;
+const MINI_W: f64 = 380.0;
+const MINI_H: f64 = 184.0;
+const MINI_H_BIG: f64 = 480.0;
 
 const HOME: &str = "https://www.google.com/";
 
@@ -188,7 +191,7 @@ fn layout(app: &AppHandle) {
             place(&wv, (0.0, 0.0, w, h));
         } else if label.starts_with("panel-") {
             place(&wv, panel_rect(h));
-        } else {
+        } else if label.starts_with("tab-") {
             place(&wv, content_rect(w, h));
         }
     }
@@ -748,6 +751,79 @@ async fn win_drag(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn mini_open(app: AppHandle) -> Result<bool, String> {
+    if let Some(w) = app.get_webview_window("mini") {
+        let _ = w.show();
+        let _ = w.set_always_on_top(true);
+        return Ok(true);
+    }
+    let (x, y) = match app.primary_monitor() {
+        Ok(Some(m)) => {
+            let f = m.scale_factor();
+            let pos = m.position().to_logical::<f64>(f);
+            let size = m.size().to_logical::<f64>(f);
+            (pos.x + size.width - MINI_W - 16.0, pos.y + size.height - MINI_H - 64.0)
+        }
+        _ => (80.0, 80.0),
+    };
+    tauri::WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("mini.html".into()))
+        .title("Tweax Musique")
+        .inner_size(MINI_W, MINI_H)
+        .position(x, y)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn mini_close(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("mini") {
+        w.destroy().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn mini_toggle(app: AppHandle) -> Result<bool, String> {
+    if app.get_webview_window("mini").is_some() {
+        mini_close(app).await?;
+        Ok(false)
+    } else {
+        mini_open(app).await
+    }
+}
+
+#[tauri::command]
+async fn mini_resize(app: AppHandle, big: bool) -> Result<(), String> {
+    let w = app.get_webview_window("mini").ok_or("lecteur introuvable")?;
+    let h = if big { MINI_H_BIG } else { MINI_H };
+    w.set_size(LogicalSize::new(MINI_W, h)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn mini_drag(app: AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window("mini").ok_or("lecteur introuvable")?;
+    w.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn mini_show_main(app: AppHandle) -> Result<(), String> {
+    let w = main_window(&app)?;
+    let _ = w.unminimize();
+    let _ = w.show();
+    w.set_focus().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn set_tint(app: AppHandle, dark: bool, tint: Option<Vec<u8>>) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -1072,11 +1148,17 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             match event {
-                WindowEvent::Resized(_) => layout_visible(window.app_handle()),
-                WindowEvent::CloseRequested { .. } => {
+                WindowEvent::Resized(_) if window.label() == "main" => layout_visible(window.app_handle()),
+                WindowEvent::CloseRequested { .. } if window.label() == "main" => {
                     if CLEAR_ON_EXIT.load(Ordering::SeqCst) {
                         let _ = clear_data(window.app_handle());
                     }
+                    if let Some(m) = window.app_handle().get_webview_window("mini") {
+                        let _ = m.destroy();
+                    }
+                }
+                WindowEvent::Destroyed if window.label() == "mini" => {
+                    let _ = window.app_handle().emit("mini-state", false);
                 }
                 _ => {}
             }
@@ -1111,6 +1193,12 @@ pub fn run() {
             win_toggle_max,
             win_close,
             win_drag,
+            mini_open,
+            mini_close,
+            mini_toggle,
+            mini_resize,
+            mini_drag,
+            mini_show_main,
             set_tint,
             set_panel,
             set_zen,

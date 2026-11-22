@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="noir">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tweax Musique</title>
+<script src="shared.js"></script>
+<script src="music-core.js"></script>
+<style>
+  :root, [data-theme="noir"] {
+    --card: rgba(14,14,18,.92); --text: #f6f6f6; --muted: rgba(255,255,255,.6); --line: rgba(255,255,255,.14);
+    --hover: rgba(255,255,255,.14); --track: rgba(255,255,255,.2); --accent: #ffffff; --onaccent: #000000;
+  }
+  [data-theme="blanc"] {
+    --card: rgba(250,250,252,.95); --text: #0a0a0a; --muted: rgba(0,0,0,.58); --line: rgba(0,0,0,.14);
+    --hover: rgba(0,0,0,.08); --track: rgba(0,0,0,.18); --accent: #000000; --onaccent: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: transparent !important; overflow: hidden; }
+  body { padding: 10px; font: 13px "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); user-select: none; -webkit-user-select: none; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+
+  /* ───── Carte ───── */
+  #card { position: relative; height: 100%; border-radius: 24px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 14px 40px rgba(0,0,0,.5); overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 14px 16px 12px; cursor: grab; }
+  #card:active { cursor: grabbing; }
+  #card::before { content: ""; position: absolute; inset: -70%; background: var(--art); filter: blur(60px) saturate(1.6); opacity: .42; pointer-events: none; transition: opacity .6s; }
+  #card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.34)); pointer-events: none; }
+  #card > * { position: relative; z-index: 1; }
+
+  .top { display: flex; align-items: center; gap: 14px; min-height: 0; }
+  .art { width: 84px; height: 84px; border-radius: 16px; flex: none; background: var(--art); box-shadow: 0 10px 28px rgba(0,0,0,.5); transform: scale(.95); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  .playing .art { transform: scale(1); }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tt { font-weight: 700; font-size: 15px; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 80px; }
+  .ar { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seekw { margin-top: 8px; }
+
+  /* barres (progression + volume) */
+  .bar { position: relative; height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+  .bar::before { content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: 4px; background: var(--track); transition: height .12s; }
+  .bar i { position: absolute; left: 0; height: 4px; border-radius: 4px; background: var(--accent); transition: height .12s; }
+  .bar b { position: absolute; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 6px rgba(0,0,0,.4); transform: scale(0); transition: transform .12s; }
+  .bar:hover::before, .bar:hover i, .bar.drag::before, .bar.drag i { height: 6px; }
+  .bar:hover b, .bar.drag b { transform: scale(1); }
+  .times { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-top: -1px; }
+
+  /* commandes + volume */
+  .bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ctl { display: flex; align-items: center; gap: 2px; }
+  .cb { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; transition: background .12s, transform .12s; }
+  .cb:hover { background: var(--hover); }
+  .cb:active { transform: scale(.92); }
+  .cb svg { width: 17px; height: 17px; }
+  .cb.go { width: 44px; height: 44px; margin: 0 4px; background: var(--accent); color: var(--onaccent); }
+  .cb.go:hover { background: var(--accent); transform: scale(1.06); }
+  .cb.go svg { width: 20px; height: 20px; }
+  .cb.dim { color: var(--muted); }
+  .cb.lit { background: var(--hover); }
+  .vol { display: flex; align-items: center; gap: 6px; width: 108px; color: var(--muted); }
+  .vol .bar { flex: 1; }
+  .vol span { cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; }
+  .vol span:hover { background: var(--hover); color: var(--text); }
+  .vol svg { width: 17px; height: 17px; }
+
+  /* outils en haut à droite */
+  #card > .tools { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; gap: 2px; }
+  .tb { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); transition: background .12s, color .12s; }
+  .tb:hover { background: var(--hover); color: var(--text); }
+  .tb svg { width: 15px; height: 15px; }
+
+  /* ───── Mode agrandi ───── */
+  body.big #card { justify-content: flex-start; gap: 10px; padding: 16px 18px 14px; }
+  body.big .top { flex-direction: column; gap: 14px; margin-top: 16px; }
+  body.big .art { width: 210px; height: 210px; border-radius: 20px; }
+  body.big .main { width: 100%; text-align: center; }
+  body.big .tt { padding-right: 0; font-size: 18px; }
+  body.big .ar { font-size: 13.5px; }
+  body.big .bot { flex-direction: column; gap: 8px; }
+  body.big .ctl { gap: 8px; }
+  body.big .cb { width: 40px; height: 40px; }
+  body.big .cb.go { width: 52px; height: 52px; }
+  body.big .vol { width: 72%; }
+</style>
+</head>
+<body>
+  <div id="card">
+    <div class="top">
+      <div class="art"></div>
+      <div class="main">
+        <div class="tt" id="tt"></div>
+        <div class="ar" id="ar"></div>
+        <div class="seekw">
+          <div class="bar" id="seek"><i></i><b></b></div>
+          <div class="times"><span id="cur"></span><span id="dur"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="bot">
+      <div class="ctl">
+        <button class="cb dim" id="shuf" title="Aléatoire"></button>
+        <button class="cb" id="prev" title="Précédent"></button>
+        <button class="cb go" id="pp"></button>
+        <button class="cb" id="next" title="Suivant"></button>
+        <button class="cb dim" id="rep" title="Répéter le titre"></button>
+      </div>
+      <div class="vol" title="Volume (molette de la souris)"><span id="vi"></span><div class="bar" id="vb"><i></i><b></b></div></div>
+    </div>
+    <div class="tools">
+      <button class="tb" id="big" title="Agrandir"></button>
+      <button class="tb" id="home" title="Ouvrir Tweax"></button>
+      <button class="tb" id="x" title="Fermer"></button>
+    </div>
+  </div>
+<script>
+  const { invoke } = window.__TAURI__.core;
+  const { emit, listen } = window.__TAURI__.event;
+  const $ = (s) => document.querySelector(s);
+  const I = MX.icons;
+  let big = false;
+
+  function applyTheme() { const m = TX.getTheme(); document.documentElement.dataset.theme = m; TX.applyAccent(); }
+  applyTheme();
+  window.addEventListener("storage", applyTheme);
+
+  $("#shuf").innerHTML = I.shuffle;
+  $("#prev").innerHTML = I.prev;
+  $("#next").innerHTML = I.next;
+  $("#rep").innerHTML = I.repeat;
+  $("#big").innerHTML = I.expand;
+  $("#home").innerHTML = I.open;
+  $("#x").innerHTML = I.close;
+
+  const fill = (el, p) => { el.querySelector("i").style.width = p * 100 + "%"; el.querySelector("b").style.left = p * 100 + "%"; };
+
+  function slider(el, set) {
+    const at = (e) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+    el.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      el.setPointerCapture(e.pointerId);
+      el.classList.add("drag");
+      set(at(e));
+      const move = (ev) => set(at(ev));
+      const up = () => { el.classList.remove("drag"); el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+    });
+  }
+
+  slider($("#seek"), (p) => MX.seek(p));
+  slider($("#vb"), (p) => MX.vol(p * 100));
+  $("#pp").onclick = MX.toggle;
+  $("#next").onclick = MX.next;
+  $("#prev").onclick = MX.prev;
+  $("#shuf").onclick = MX.shuffle;
+  $("#rep").onclick = MX.repeat;
+  $("#vi").onclick = () => MX.vol(MX.S.vol ? 0 : 70);
+  // molette : volume ±5 (partout sur la carte)
+  $("#card").addEventListener("wheel", (e) => { e.preventDefault(); MX.vol(MX.S.vol + (e.deltaY < 0 ? 5 : -5)); }, { passive: false });
+  $("#x").onclick = () => invoke("mini_close").catch(() => {});
+  $("#home").onclick = () => invoke("mini_show_main").catch(() => {});
+  $("#big").onclick = () => {
+    big = !big;
+    document.body.classList.toggle("big", big);
+    $("#big").innerHTML = big ? I.shrink : I.expand;
+    $("#big").title = big ? "Réduire" : "Agrandir";
+    invoke("mini_resize", { big }).catch(() => {});
+  };
+
+  document.querySelectorAll("button").forEach((b) => b.addEventListener("mousedown", (e) => e.stopPropagation()));
+  $("#vi").addEventListener("mousedown", (e) => e.stopPropagation());
+  $("#card").addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.target.closest("button, .bar, #vi")) return;
+    invoke("mini_drag").catch(() => {});
+  });
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // Pochette en haute définition quand YouTube en fournit une (sinon la vignette habituelle).
+  const hd = new Map();
+  function artFor(t) {
+    if (!t || !t.yt) return MX.cover(t);
+    const v = hd.get(t.yt);
+    if (v) return v;
+    if (v === undefined) {
+      hd.set(t.yt, "");
+      const im = new Image();
+      im.onload = () => { if (im.naturalWidth > 400) { hd.set(t.yt, 'center / cover no-repeat url("https://i.ytimg.com/vi/' + t.yt + '/maxresdefault.jpg"), ' + MX.cover(t)); paint(MX.S); } };
+      im.src = "https://i.ytimg.com/vi/" + t.yt + "/maxresdefault.jpg";
+    }
+    return MX.cover(t);
+  }
+
+  let lastArt = "";
+  function paint(S) {
+    const t = MX.cur();
+    document.body.classList.toggle("playing", S.playing);
+    const art = artFor(t);
+    if (art !== lastArt) { lastArt = art; document.documentElement.style.setProperty("--art", art); }
+    $("#tt").textContent = t.t;
+    $("#ar").textContent = t.a;
+    $("#cur").textContent = MX.fmt(S.pos);
+    $("#dur").textContent = t.d ? MX.fmt(t.d) : "–:––";
+    if (!$("#seek").classList.contains("drag")) fill($("#seek"), t.d ? Math.min(1, S.pos / t.d) : 0);
+    if (!$("#vb").classList.contains("drag")) fill($("#vb"), S.vol / 100);
+    $("#vi").innerHTML = S.vol ? I.vol : I.mute;
+    $("#pp").innerHTML = S.playing ? I.pause : I.play;
+    $("#shuf").classList.toggle("lit", S.shuffle);
+    $("#shuf").classList.toggle("dim", !S.shuffle);
+    $("#rep").classList.toggle("lit", S.repeat);
+    $("#rep").classList.toggle("dim", !S.repeat);
+  }
+
+  MX.sub(paint);
+  MX.link((s) => emit("music-sync", { src: "mini", s }));
+  listen("music-sync", ({ payload }) => { if (payload && payload.src !== "mini") MX.apply(payload.s); });
+  emit("music-req", {});
+</script>
+</body>
+</html>
