@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mini-resize"
+description = "Enables the mini_resize command without any pre-configured scope."
+commands.allow = ["mini_resize"]
+
+[[permission]]
+identifier = "deny-mini-resize"
+description = "Denies the mini_resize command without any pre-configured scope."
+commands.deny = ["mini_resize"]

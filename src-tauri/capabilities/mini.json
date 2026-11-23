@@ -6,6 +6,10 @@
     "mini"
   ],
   "permissions": [
-    "core:event:default"
+    "core:event:default",
+    "allow-mini-close",
+    "allow-mini-resize",
+    "allow-mini-drag",
+    "allow-mini-show-main"
   ]
 }

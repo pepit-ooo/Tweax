@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-web-panel"
+description = "Enables the show_web_panel command without any pre-configured scope."
+commands.allow = ["show_web_panel"]
+
+[[permission]]
+identifier = "deny-show-web-panel"
+description = "Denies the show_web_panel command without any pre-configured scope."
+commands.deny = ["show_web_panel"]

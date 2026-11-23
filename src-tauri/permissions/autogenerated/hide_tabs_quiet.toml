@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hide-tabs-quiet"
+description = "Enables the hide_tabs_quiet command without any pre-configured scope."
+commands.allow = ["hide_tabs_quiet"]
+
+[[permission]]
+identifier = "deny-hide-tabs-quiet"
+description = "Denies the hide_tabs_quiet command without any pre-configured scope."
+commands.deny = ["hide_tabs_quiet"]

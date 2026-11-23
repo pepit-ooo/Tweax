@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-profile-data"
+description = "Enables the delete_profile_data command without any pre-configured scope."
+commands.allow = ["delete_profile_data"]
+
+[[permission]]
+identifier = "deny-delete-profile-data"
+description = "Denies the delete_profile_data command without any pre-configured scope."
+commands.deny = ["delete_profile_data"]

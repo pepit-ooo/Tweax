@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hide-web-panels"
+description = "Enables the hide_web_panels command without any pre-configured scope."
+commands.allow = ["hide_web_panels"]
+
+[[permission]]
+identifier = "deny-hide-web-panels"
+description = "Denies the hide_web_panels command without any pre-configured scope."
+commands.deny = ["hide_web_panels"]

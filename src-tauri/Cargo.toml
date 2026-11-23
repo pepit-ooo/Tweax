@@ -1,6 +1,6 @@
 [package]
 name = "tweax"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2021"
 license-file = "../LICENSE"
 
@@ -40,4 +40,4 @@ tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -2198,12 +2198,27 @@
     t.url = payload.url;
     t.loading = payload.loading;
     if (!payload.loading && !t.private && /^https?:/.test(t.url) && !isHome(t.url) && (!history.length || history[history.length - 1].url !== t.url)) {
-      history.push({ url: t.url, title: host(t.url), t: Date.now() });
-      if (history.length > 300) history = history.slice(-300);
+      history.push({ url: t.url, title: t.pageTitle && t.pageTitleUrl === t.url ? t.pageTitle : host(t.url), t: Date.now() });
+      if (history.length > 2000) history = history.slice(-2000);
       store.set("history", history);
       if (panel && panel.kind === "history") renderPanel();
     }
     render();
+  });
+
+  // Le titre arrive souvent après la fin du chargement : on complète l'entrée d'historique correspondante.
+  listen("tab-title", ({ payload }) => {
+    const t = tabs.find((x) => x.id === payload.id);
+    if (!t || !payload.title) return;
+    t.pageTitle = payload.title;
+    t.pageTitleUrl = t.url;
+    if (t.private) return;
+    const last = history[history.length - 1];
+    if (last && last.url === t.url && last.title !== payload.title) {
+      last.title = payload.title;
+      store.set("history", history);
+      if (panel && panel.kind === "history") renderPanel();
+    }
   });
 
   urlInput.addEventListener("keydown", (e) => {

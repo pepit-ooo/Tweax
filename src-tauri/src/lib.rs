@@ -65,12 +65,26 @@ fn profile_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn clear_data(app: &AppHandle) -> Result<(), String> {
+    let mut found = false;
+    let mut first_err = None;
     for (label, wv) in app.webviews() {
         if label.starts_with("tab-") || label.starts_with("panel-") {
-            return wv.clear_all_browsing_data().map_err(|e| e.to_string());
+            found = true;
+            if let Err(e) = wv.clear_all_browsing_data() {
+                first_err.get_or_insert(e.to_string());
+            }
         }
     }
-    Ok(())
+    // Aucun onglet ouvert : aucun moteur web ne tient le dossier du profil,
+    // on peut donc le supprimer directement.
+    if !found {
+        if let Some(dir) = browsing_root(app).map(|r| r.join(profile_id())) {
+            if dir.is_dir() {
+                std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    first_err.map_or(Ok(()), Err)
 }
 
 fn page_script() -> String {
@@ -140,18 +154,43 @@ fn normalize(input: &str) -> Url {
             return u;
         }
     }
-    if !s.contains(' ') && (s.contains('.') || s.starts_with("localhost")) {
-        if let Ok(u) = Url::parse(&format!("https://{s}")) {
-            return u;
+    if !s.contains(' ') {
+        let host = s.split(['/', '?', '#']).next().unwrap_or("");
+        let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+        let bare = if host.starts_with('[') {
+            host.split(']').next().map(|h| h.trim_start_matches('['))
+        } else {
+            host.split(':').next()
+        }
+        .unwrap_or("")
+        .to_ascii_lowercase();
+        // Machine locale ou adresse IP : presque toujours servie en HTTP (dev, routeur, NAS).
+        let local = bare == "localhost"
+            || bare.ends_with(".localhost")
+            || bare.parse::<std::net::IpAddr>().is_ok();
+        if local || s.contains('.') {
+            let scheme = if local { "http" } else { "https" };
+            if let Ok(u) = Url::parse(&format!("{scheme}://{s}")) {
+                return u;
+            }
         }
     }
     Url::parse_with_params("https://www.google.com/search", &[("q", s)]).unwrap()
 }
 
-#[allow(dead_code)]
+/// Page servie par l'application elle-même (et non par un site web).
+fn is_app_url(u: &Url) -> bool {
+    u.scheme() == "tauri" || (matches!(u.scheme(), "http" | "https") && u.host_str() == Some("tauri.localhost"))
+}
+
 fn is_home_url(u: &Url) -> bool {
-    let local = u.scheme() == "tauri" || matches!(u.host_str(), Some("tauri.localhost") | Some("localhost"));
-    local && u.path() == "/home.html"
+    is_app_url(u) && u.path() == "/home.html"
+}
+
+/// Un onglet ou un panneau ne doit jamais charger une page interne de Tweax
+/// (index.html, music.html…) : seule la page d'accueil y est autorisée.
+fn allowed_in_tab(u: &Url) -> bool {
+    !is_app_url(u) || is_home_url(u)
 }
 
 fn tab(app: &AppHandle, id: u32) -> Result<Webview, String> {
@@ -345,8 +384,12 @@ async fn new_tab(app: AppHandle, url: Option<String>, private: Option<bool>) -> 
                 let _ = key_handle.emit("page-key", combo.to_string());
             } else if let Some(rest) = title.strip_prefix("\u{200b}tweax-audio:") {
                 let _ = key_handle.emit("tab-audio", serde_json::json!({ "id": id, "playing": rest.starts_with('1') }));
+            } else if !title.starts_with('\u{200b}') {
+                let clean: String = title.trim().chars().take(300).collect();
+                let _ = key_handle.emit("tab-title", serde_json::json!({ "id": id, "title": clean }));
             }
         })
+        .on_navigation(|url| allowed_in_tab(url))
         .on_download(move |_wv, event| {
             match event {
                 DownloadEvent::Requested { url, destination } => {
@@ -622,22 +665,59 @@ async fn find_in_page(app: AppHandle, id: u32) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// N'accepte qu'un chemin absolu vers un fichier ou dossier existant.
+fn existing_path(path: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(path.trim());
+    if !p.is_absolute() || !p.exists() {
+        return Err("fichier introuvable".into());
+    }
+    p.canonicalize().map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn shell_open(target: &Path, params: Option<&str>) -> Result<(), String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // canonicalize() renvoie un chemin \\?\ que l'Explorateur gère mal.
+    let s = target.to_string_lossy();
+    let s = match s.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_string(),
+    };
+    let (file, args) = match params {
+        Some(prefix) => (HSTRING::from("explorer.exe"), Some(HSTRING::from(format!("{prefix}\"{s}\"")))),
+        None => (HSTRING::from(s), None),
+    };
+    // ShellExecute, et non `cmd /C start` : aucun interpréteur de commandes
+    // ne relit le nom de fichier (qui vient du serveur et peut contenir & ^ %).
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            &HSTRING::from("open"),
+            &file,
+            args.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr())),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if r.0 as isize > 32 { Ok(()) } else { Err("ouverture impossible".into()) }
+}
+
 #[tauri::command]
 async fn reveal_path(path: String) -> Result<(), String> {
+    let p = existing_path(&path)?;
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.replace('/', "\\")))
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        shell_open(&p, Some("/select,"))?;
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").args(["-R", &path]).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg("-R").arg(&p).spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        let dir = Path::new(&path).parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+        let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or(p);
         std::process::Command::new("xdg-open").arg(dir).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -645,20 +725,18 @@ async fn reveal_path(path: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_path(path: String) -> Result<(), String> {
+    let p = existing_path(&path)?;
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &path])
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        shell_open(&p, None)?;
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg(&path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("open").arg(&p).spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open").arg(&path).spawn().map_err(|e| e.to_string())?;
+        std::process::Command::new("xdg-open").arg(&p).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -691,19 +769,37 @@ async fn navigate(app: AppHandle, id: u32, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Précédent / suivant gérés par le moteur (et non par du JS injecté dans la
+/// page, qui échoue si la page est bloquée ou redéfinit `history`).
+fn history_step(wv: &Webview, back: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        wv.with_webview(move |pw| unsafe {
+            if let Ok(core) = pw.controller().CoreWebView2() {
+                let _ = if back { core.GoBack() } else { core.GoForward() };
+            }
+        })
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        wv.eval(if back { "history.back()" } else { "history.forward()" }).map_err(|e| e.to_string())
+    }
+}
+
 #[tauri::command]
 async fn go_back(app: AppHandle, id: u32) -> Result<(), String> {
-    tab(&app, id)?.eval("history.back()").map_err(|e| e.to_string())
+    history_step(&tab(&app, id)?, true)
 }
 
 #[tauri::command]
 async fn go_forward(app: AppHandle, id: u32) -> Result<(), String> {
-    tab(&app, id)?.eval("history.forward()").map_err(|e| e.to_string())
+    history_step(&tab(&app, id)?, false)
 }
 
 #[tauri::command]
 async fn reload(app: AppHandle, id: u32) -> Result<(), String> {
-    tab(&app, id)?.eval("location.reload()").map_err(|e| e.to_string())
+    tab(&app, id)?.reload().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -918,7 +1014,12 @@ async fn show_web_panel(app: AppHandle, key: String, url: String) -> Result<(), 
         window
             .add_child(
                 {
-                    let mut b = WebviewBuilder::new(label, WebviewUrl::External(normalize(&url)));
+                    let target = normalize(&url);
+                    if is_app_url(&target) {
+                        return Err("adresse interdite pour un panneau".into());
+                    }
+                    let mut b = WebviewBuilder::new(label, WebviewUrl::External(target))
+                        .on_navigation(|u| !is_app_url(u));
                     if let Some(dir) = profile_dir(&app) {
                         b = b.data_directory(dir);
                     }
@@ -1224,4 +1325,40 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_local_hosts_use_http() {
+        assert_eq!(normalize("localhost:3000").as_str(), "http://localhost:3000/");
+        assert_eq!(normalize("localhost").as_str(), "http://localhost/");
+        assert_eq!(normalize("192.168.1.1").as_str(), "http://192.168.1.1/");
+        assert_eq!(normalize("10.0.0.2:8080/admin").as_str(), "http://10.0.0.2:8080/admin");
+        assert_eq!(normalize("[::1]:5173").as_str(), "http://[::1]:5173/");
+        assert_eq!(normalize("app.localhost").as_str(), "http://app.localhost/");
+    }
+
+    #[test]
+    fn normalize_sites_and_search() {
+        assert_eq!(normalize("example.com").as_str(), "https://example.com/");
+        assert_eq!(normalize("http://example.com").as_str(), "http://example.com/");
+        assert!(normalize("chat gpt").as_str().starts_with("https://www.google.com/search?q=chat+gpt"));
+        assert!(normalize("localhostfoo").as_str().starts_with("https://www.google.com/search"));
+    }
+
+    #[test]
+    fn tabs_cannot_load_internal_pages() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(allowed_in_tab(&u("https://example.com/index.html")));
+        assert!(allowed_in_tab(&u("http://tauri.localhost/home.html")));
+        assert!(allowed_in_tab(&u("http://tauri.localhost/home.html?p=1")));
+        assert!(allowed_in_tab(&u("tauri://localhost/home.html")));
+        assert!(!allowed_in_tab(&u("http://tauri.localhost/index.html")));
+        assert!(!allowed_in_tab(&u("https://tauri.localhost/music.html")));
+        assert!(!allowed_in_tab(&u("tauri://localhost/")));
+        assert!(allowed_in_tab(&u("http://localhost:3000/index.html")));
+    }
 }

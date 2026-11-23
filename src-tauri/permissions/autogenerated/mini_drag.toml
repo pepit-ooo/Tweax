@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mini-drag"
+description = "Enables the mini_drag command without any pre-configured scope."
+commands.allow = ["mini_drag"]
+
+[[permission]]
+identifier = "deny-mini-drag"
+description = "Denies the mini_drag command without any pre-configured scope."
+commands.deny = ["mini_drag"]

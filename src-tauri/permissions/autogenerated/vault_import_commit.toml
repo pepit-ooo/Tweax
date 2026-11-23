@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vault-import-commit"
+description = "Enables the vault_import_commit command without any pre-configured scope."
+commands.allow = ["vault_import_commit"]
+
+[[permission]]
+identifier = "deny-vault-import-commit"
+description = "Denies the vault_import_commit command without any pre-configured scope."
+commands.deny = ["vault_import_commit"]

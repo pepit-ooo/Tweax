@@ -1,3 +1,70 @@
+// Chaque commande doit être autorisée explicitement par une capability
+// (capabilities/*.json). Sans ce manifeste, Tauri les ouvre à TOUS les
+// webviews chargeant une page locale, y compris les onglets.
+const COMMANDS: &[&str] = &[
+    "new_tab",
+    "switch_tab",
+    "hide_all_tabs_cmd",
+    "hide_tabs_quiet",
+    "set_adblock",
+    "set_profile",
+    "delete_profile_data",
+    "set_downloads",
+    "pick_folder",
+    "save_text_file",
+    "clear_browsing_data",
+    "set_clear_on_exit",
+    "set_hw_accel",
+    "get_hw_accel",
+    "reader_mode",
+    "set_shortcuts",
+    "find_in_page",
+    "reveal_path",
+    "open_path",
+    "close_tab",
+    "navigate",
+    "go_back",
+    "go_forward",
+    "reload",
+    "go_home",
+    "win_minimize",
+    "win_toggle_max",
+    "win_close",
+    "win_drag",
+    "mini_open",
+    "mini_close",
+    "mini_toggle",
+    "mini_resize",
+    "mini_drag",
+    "mini_show_main",
+    "set_tint",
+    "set_panel",
+    "set_zen",
+    "hide_tabs",
+    "show_web_panel",
+    "hide_web_panels",
+    "close_web_panel",
+    "vault_status",
+    "vault_create",
+    "vault_unlock",
+    "vault_lock",
+    "vault_list",
+    "vault_reveal",
+    "vault_delete",
+    "vault_import_preview",
+    "vault_import_commit",
+    "vault_import_cancel",
+    "vault_save",
+    "vault_change_master",
+    "vault_audit",
+    "vault_matches",
+    "vault_autofill",
+];
+
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("échec de tauri-build");
 }
