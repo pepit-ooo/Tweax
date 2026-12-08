@@ -440,28 +440,4 @@
     }
   }
 
-  // YouTube : en plein écran, la molette faisait défiler la page du lecteur
-  // (suggestions sous la vidéo). On la bloque tant que la vidéo est en plein écran.
-  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
-    const css = document.createElement("style");
-    css.textContent = ".ytp-fullscreen-grid,.ytp-fullscreen-grid-stills-container,.ytp-fullerscreen-edu-button{display:none!important}";
-    const addCss = () => { if (!css.isConnected) (document.head || document.documentElement).appendChild(css); };
-    if (document.readyState === "loading") addEventListener("DOMContentLoaded", addCss, { once: true }); else addCss();
-    const block = (e) => {
-      if (e.ctrlKey) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    };
-    const blockKeys = (e) => {
-      if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); e.stopImmediatePropagation(); }
-    };
-    document.addEventListener("fullscreenchange", () => {
-      const on = !!document.fullscreenElement;
-      for (const [ev, fn] of [["wheel", block], ["keydown", blockKeys]]) {
-        if (on) window.addEventListener(ev, fn, { capture: true, passive: false });
-        else window.removeEventListener(ev, fn, { capture: true });
-      }
-      if (on) window.scrollTo(0, 0);
-    });
-  }
 })();

@@ -127,6 +127,13 @@
       if (b && b.getClientRects().length) { try { b.click(); } catch (_) {} }
       const warn = document.querySelector("ytd-enforcement-message-view-model");
       if (warn) {
+        // La fenêtre « bloqueur de pub » de YouTube verrouille le défilement de toute la
+        // page tant qu'elle est ouverte : la masquer ne suffit pas, il faut la fermer.
+        const dlg = warn.closest("tp-yt-paper-dialog");
+        if (dlg) {
+          try { if (typeof dlg.close === "function") dlg.close(); else dlg.opened = false; } catch (_) {}
+          dlg.style.display = "none";
+        }
         warn.remove();
         document.querySelectorAll("tp-yt-iron-overlay-backdrop").forEach((e) => e.remove());
         try { document.body.style.overflow = ""; document.documentElement.style.overflow = ""; } catch (_) {}
