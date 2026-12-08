@@ -1,5 +1,6 @@
 mod vault;
 mod adblock_native;
+mod native;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -33,6 +34,8 @@ static DL_ASK: AtomicBool = AtomicBool::new(false);
 static CLEAR_ON_EXIT: AtomicBool = AtomicBool::new(false);
 static ACTIVE_TAB: AtomicU32 = AtomicU32::new(0);
 static ACTIVE_PANEL: Mutex<Option<String>> = Mutex::new(None);
+/// Onglet dont une vidéo (ou un élément) est en plein écran : il couvre alors toute la fenêtre.
+static FS_TAB: AtomicU32 = AtomicU32::new(0);
 
 const PAGE_JS: &str = include_str!("page.js");
 const ADBLOCK_JS: &str = include_str!("adblock.js");
@@ -87,13 +90,26 @@ fn clear_data(app: &AppHandle) -> Result<(), String> {
     first_err.map_or(Ok(()), Err)
 }
 
-fn page_script() -> String {
+fn page_script(restore: Option<&serde_json::Value>) -> String {
     let cfg = serde_json::json!({
         "keys": keys_snapshot(),
         "allow": allow_snapshot(),
+        "restore": restore,
     });
     let extra = if ADBLOCK.load(Ordering::SeqCst) { ADBLOCK_JS } else { "" };
     format!("window.__TWEAX_CFG = {cfg};\n{PAGE_JS}{extra}")
+}
+
+/// État d'une page mise en veille (adresse, défilement, position de la vidéo),
+/// nettoyé avant d'être réinjecté dans le nouvel onglet.
+fn clean_restore(r: Option<serde_json::Value>) -> Option<serde_json::Value> {
+    let r = r?;
+    let url = r.get("url")?.as_str()?;
+    if url.is_empty() || url.len() > 4000 {
+        return None;
+    }
+    let num = |k: &str, max: f64| r.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, max);
+    Some(serde_json::json!({ "url": url, "y": num("y", 1e7).round(), "t": num("t", 1e6).floor() }))
 }
 
 fn unique_path(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
@@ -199,6 +215,10 @@ fn tab(app: &AppHandle, id: u32) -> Result<Webview, String> {
 }
 
 fn content_rect(win_w: f64, win_h: f64) -> (f64, f64, f64, f64) {
+    let fs = FS_TAB.load(Ordering::SeqCst);
+    if fs != 0 && fs == ACTIVE_TAB.load(Ordering::SeqCst) {
+        return (0.0, 0.0, win_w.max(1.0), win_h.max(1.0));
+    }
     let left = rail_cur() + if PANEL_OPEN.load(Ordering::SeqCst) { PANEL_W } else { 0.0 };
     let top = top_cur();
     (left, top, (win_w - left).max(1.0), (win_h - top).max(1.0))
@@ -256,11 +276,49 @@ fn layout_visible(app: &AppHandle) {
 }
 
 fn hide_all_tabs(app: &AppHandle) {
-    ACTIVE_TAB.store(0, Ordering::SeqCst);
+    let prev = ACTIVE_TAB.swap(0, Ordering::SeqCst);
+    leave_fullscreen(app);
     for (label, wv) in app.webviews() {
         if label.starts_with("tab-") {
             let _ = wv.hide();
         }
+    }
+    // L'onglet qu'on quitte passe en mémoire réduite (rétabli quand on y revient).
+    if prev != 0 {
+        if let Some(wv) = app.get_webview(&format!("tab-{prev}")) {
+            native::set_low_memory(&wv, true);
+        }
+    }
+}
+
+/// Une page demande (ou quitte) le plein écran : la fenêtre passe en plein écran
+/// et l'onglet la couvre entièrement, sans barres autour.
+fn set_tab_fullscreen(app: &AppHandle, id: u32, on: bool) {
+    if on {
+        if ACTIVE_TAB.load(Ordering::SeqCst) != id {
+            return;
+        }
+        FS_TAB.store(id, Ordering::SeqCst);
+    } else if FS_TAB.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return;
+    }
+    if let Some(win) = app.get_window("main") {
+        let _ = win.set_fullscreen(on);
+    }
+    layout_visible(app);
+}
+
+/// Sort du plein écran (changement ou fermeture d'onglet, réglages…).
+fn leave_fullscreen(app: &AppHandle) {
+    let id = FS_TAB.swap(0, Ordering::SeqCst);
+    if id == 0 {
+        return;
+    }
+    if let Some(win) = app.get_window("main") {
+        let _ = win.set_fullscreen(false);
+    }
+    if let Some(wv) = app.get_webview(&format!("tab-{id}")) {
+        let _ = wv.eval("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
     }
 }
 
@@ -351,7 +409,12 @@ fn watch_zen_edges(app: AppHandle) {
 }
 
 #[tauri::command]
-async fn new_tab(app: AppHandle, url: Option<String>, private: Option<bool>) -> Result<u32, String> {
+async fn new_tab(
+    app: AppHandle,
+    url: Option<String>,
+    private: Option<bool>,
+    restore: Option<serde_json::Value>,
+) -> Result<u32, String> {
     let private = private.unwrap_or(false);
     let window = app.get_window("main").ok_or("fenêtre introuvable")?;
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
@@ -376,14 +439,14 @@ async fn new_tab(app: AppHandle, url: Option<String>, private: Option<bool>) -> 
         std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let host_for_load = current_host.clone();
     let mut builder = WebviewBuilder::new(format!("tab-{id}"), target)
-        .initialization_script(page_script())
+        .initialization_script(page_script(clean_restore(restore).as_ref()))
         .incognito(private)
         .on_document_title_changed(move |_wv, title| {
             if let Some(rest) = title.strip_prefix("\u{200b}tweax-key:") {
                 let combo = rest.rsplit_once(':').map(|(c, _)| c).unwrap_or(rest);
                 let _ = key_handle.emit("page-key", combo.to_string());
-            } else if let Some(rest) = title.strip_prefix("\u{200b}tweax-audio:") {
-                let _ = key_handle.emit("tab-audio", serde_json::json!({ "id": id, "playing": rest.starts_with('1') }));
+            } else if let Some(rest) = title.strip_prefix("\u{200b}tweax-media:") {
+                let _ = key_handle.emit("tab-media", serde_json::json!({ "id": id, "on": rest.starts_with('1') }));
             } else if !title.starts_with('\u{200b}') {
                 let clean: String = title.trim().chars().take(300).collect();
                 let _ = key_handle.emit("tab-title", serde_json::json!({ "id": id, "title": clean }));
@@ -483,6 +546,20 @@ async fn new_tab(app: AppHandle, url: Option<String>, private: Option<bool>) -> 
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(cw, ch))
         .map_err(|e| e.to_string())?;
     adblock_native::install(&wv, current_host);
+    let ev_handle = app.clone();
+    native::install(&wv, move |ev| match ev {
+        native::TabEvent::Url(url) => {
+            let _ = ev_handle.emit("tab-url", serde_json::json!({ "id": id, "url": url }));
+        }
+        native::TabEvent::Audio(on) => {
+            let _ = ev_handle.emit("tab-audio", serde_json::json!({ "id": id, "playing": on }));
+        }
+        native::TabEvent::FullScreen(on) => {
+            // Rappel venu du fil principal : on change la fenêtre depuis un autre fil.
+            let h = ev_handle.clone();
+            std::thread::spawn(move || set_tab_fullscreen(&h, id, on));
+        }
+    });
     if is_home {
         let _ = wv.hide();
     } else {
@@ -499,10 +576,31 @@ async fn switch_tab(app: AppHandle, id: u32) -> Result<(), String> {
     if let Some((w, h)) = window_size(&app) {
         place(&wv, content_rect(w, h));
     }
+    native::set_low_memory(&wv, false);
     wv.show().map_err(|e| e.to_string())?;
     ACTIVE_TAB.store(id, Ordering::SeqCst);
     let _ = wv.set_focus();
     Ok(())
+}
+
+#[tauri::command]
+async fn set_muted(app: AppHandle, id: u32, muted: bool) -> Result<(), String> {
+    native::set_muted(&tab(&app, id)?, muted)
+}
+
+/// Lit l'état de la page (adresse, défilement, position de la vidéo) juste
+/// avant sa mise en veille, pour la rouvrir exactement au même endroit.
+#[tauri::command]
+async fn capture_tab(app: AppHandle, id: u32) -> Result<Option<serde_json::Value>, String> {
+    let wv = tab(&app, id)?;
+    let json = tauri::async_runtime::spawn_blocking(move || {
+        native::eval_result(&wv, "window.__tweaxState ? window.__tweaxState() : null", Duration::from_millis(1500))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(json
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .filter(|v| v.is_object()))
 }
 
 #[tauri::command]
@@ -758,6 +856,9 @@ async fn hide_tabs_quiet(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn close_tab(app: AppHandle, id: u32) -> Result<(), String> {
+    if FS_TAB.load(Ordering::SeqCst) == id {
+        leave_fullscreen(&app);
+    }
     let _ = ACTIVE_TAB.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
     tab(&app, id)?.close().map_err(|e| e.to_string())
 }
@@ -1321,7 +1422,9 @@ pub fn run() {
             vault_change_master,
             vault_audit,
             vault_matches,
-            vault_autofill
+            vault_autofill,
+            set_muted,
+            capture_tab
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application");

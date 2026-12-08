@@ -174,9 +174,18 @@
     if (url) go(url);
   });
   function go(url) {
+    // L'accueil est partagé par tous les onglets : on vide le champ pour que la
+    // recherche ne réapparaisse pas dans le prochain nouvel onglet.
+    $("#q").value = "";
+    $("#q").blur();
     if (window.parent !== window) window.parent.postMessage({ tweaxGo: url }, "*");
     else location.href = url;
   }
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent || !e.data || !e.data.tweaxReset) return;
+    $("#q").value = "";
+    if (e.data.focus) $("#q").focus();
+  });
   $("#tiles").addEventListener("click", (e) => {
     const a = e.target.closest("a");
     if (a) { e.preventDefault(); go(a.href); }

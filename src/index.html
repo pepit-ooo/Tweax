@@ -190,6 +190,12 @@
   .tab:hover .x, .tab.active .x { opacity: .8; }
   .tab .x:hover { background: var(--hover); opacity: 1; }
   .tab .x svg { width: 12px; height: 12px; }
+  .tab .snd { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; flex: none; opacity: .85; }
+  .tab .snd:hover { background: var(--hover); opacity: 1; }
+  .tab .snd svg { width: 13px; height: 13px; }
+  .tab.pin .snd { display: none; }
+  .tab.dragging { background: var(--glass2); color: var(--text); box-shadow: 0 6px 18px rgba(0,0,0,.3); z-index: 2; position: relative; }
+  body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   .spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: r .7s linear infinite; }
   @keyframes r { to { transform: rotate(360deg); } }
 
@@ -392,6 +398,8 @@
     copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
     trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
     pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    sound: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>',
+    muted: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
     lockc: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   };
 
@@ -1775,7 +1783,7 @@
 
   function tabSig(t) {
     const home = !t.url || isHome(t.url);
-    return [t.id === activeId ? 1 : 0, t.pinned ? 1 : 0, t.private ? 1 : 0, home ? 1 : 0, t.loading ? 1 : 0, t.asleep ? 1 : 0, home ? "" : host(t.url)].join("|");
+    return [t.id === activeId ? 1 : 0, t.pinned ? 1 : 0, t.private ? 1 : 0, home ? 1 : 0, t.loading ? 1 : 0, t.asleep ? 1 : 0, t.audible ? 1 : 0, t.muted ? 1 : 0, home ? "" : host(t.url)].join("|");
   }
 
   function buildTab(t) {
@@ -1788,14 +1796,92 @@
                   : home ? '<img src="logo.png" alt="">'
                   : t.loading ? '<div class="spin"></div>'
                   : `<img src="${fav(t.url)}" onerror="this.style.visibility='hidden'">`)
-                 + `<span class="title"></span><button class="x" title="Fermer">${ICONS.close}</button>`;
+                 + `<span class="title"></span>`
+                 + (t.muted || t.audible ? `<button class="snd" title="${t.muted ? "Réactiver le son" : "Couper le son"}">${t.muted ? ICONS.muted : ICONS.sound}</button>` : "")
+                 + `<button class="x" title="Fermer">${ICONS.close}</button>`;
     el.querySelector(".title").textContent = h;
     el.title = h;
     el.onclick = () => activate(t.id);
     el.querySelector(".x").onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
     el.onauxclick = (e) => { if (e.button === 1 && !t.pinned) closeTab(t.id); };
     el.oncontextmenu = (e) => { e.preventDefault(); openCtx(e.clientX, e.clientY, tabMenu(t)); };
+    const snd = el.querySelector(".snd");
+    if (snd) snd.onclick = (e) => { e.stopPropagation(); toggleMute(t); };
+    tabDrag(el, t);
     return el;
+  }
+
+  // Glisser-déposer des onglets : on les réordonne en direct sous la souris.
+  // Les onglets épinglés restent groupés à gauche, les autres à droite.
+  function tabDrag(el, t) {
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest(".x, .snd")) return;
+      const sx = e.clientX;
+      let dragging = false;
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      const move = (ev) => {
+        if (!dragging) {
+          if (Math.abs(ev.clientX - sx) < 6) return;
+          dragging = true;
+          el.classList.add("dragging");
+          document.body.classList.add("tab-dragging");
+        }
+        const group = tabs.filter((x) => !!x.pinned === !!t.pinned);
+        let idx = 0;
+        for (const x of group) {
+          if (x === t) continue;
+          const rec = tabCache.get(x);
+          if (!rec) continue;
+          const r = rec.el.getBoundingClientRect();
+          if (ev.clientX > r.left + r.width / 2) idx++;
+        }
+        if (idx === group.indexOf(t)) return;
+        const rest = group.filter((x) => x !== t);
+        rest.splice(idx, 0, t);
+        const others = tabs.filter((x) => !!x.pinned !== !!t.pinned);
+        tabs = t.pinned ? rest.concat(others) : others.concat(rest);
+        render();
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+        if (!dragging) return;
+        el.classList.remove("dragging");
+        document.body.classList.remove("tab-dragging");
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+    });
+  }
+
+  function moveTab(d) {
+    const t = curTab();
+    if (!t) return;
+    const group = tabs.filter((x) => !!x.pinned === !!t.pinned);
+    const i = group.indexOf(t), j = i + d;
+    if (j < 0 || j >= group.length) return;
+    [group[i], group[j]] = [group[j], group[i]];
+    const others = tabs.filter((x) => !!x.pinned !== !!t.pinned);
+    tabs = t.pinned ? group.concat(others) : others.concat(group);
+    render();
+  }
+
+  async function toggleMute(t) {
+    if (t.lazy) return;
+    t.muted = !t.muted;
+    await invoke("set_muted", { id: t.id, muted: t.muted }).catch(() => {});
+    render();
+  }
+
+  // YouTube : on rouvre la vidéo à la seconde où on l'avait laissée.
+  function withTime(url, sec) {
+    try {
+      const u = new URL(url);
+      if (sec > 0 && /(^|\.)youtube\.com$/.test(u.hostname) && u.pathname === "/watch") { u.searchParams.set("t", sec + "s"); return u.toString(); }
+    } catch (_) {}
+    return url;
   }
 
   function lazyTab(url, pinned) {
@@ -1808,9 +1894,11 @@
   function materialize(t) {
     if (!t.lazy) return Promise.resolve(t.id);
     if (!t.pending) {
-      t.pending = invoke("new_tab", { url: t.url || null, private: !!t.private }).then((id) => {
+      const r = t.restore;
+      const nav = r && t.url ? withTime(t.url, r.t) : t.url;
+      t.pending = invoke("new_tab", { url: nav || null, private: !!t.private, restore: r && nav ? { url: nav, y: r.y || 0, t: r.t || 0 } : null }).then((id) => {
         const old = t.id;
-        t.id = id; t.lazy = false; t.asleep = false; t.audible = false; t.loading = true; t.pending = null; t.lastActive = Date.now();
+        t.id = id; t.lazy = false; t.asleep = false; t.audible = false; t.media = false; t.muted = false; t.restore = null; t.loading = true; t.pending = null; t.lastActive = Date.now();
         if (activeId === old) activeId = id;
         return id;
       }, (e) => { t.pending = null; throw e; });
@@ -1834,8 +1922,19 @@
     return !!h && sidebarApps.some((a) => (a.folder ? a.items : [a]).some((x) => sameSiteHost(x.url) === h));
   }
   async function sleepTab(t) {
+    if (t.lazy || t.pending || t.sleeping) return;
     const old = t.id;
-    t.lazy = true; t.pending = null; t.id = --lazySeq; t.loading = false; t.asleep = true; t.audible = false;
+    // On lit l'adresse exacte, le défilement et la position de la vidéo avant de
+    // décharger l'onglet : au retour, la page se rouvre au même endroit.
+    t.sleeping = true;
+    const st = await invoke("capture_tab", { id: old }).catch(() => null);
+    t.sleeping = false;
+    if (!tabs.includes(t) || t.lazy || t.id !== old || t.id === activeId) return;
+    if (st && typeof st.url === "string" && /^https?:/i.test(st.url)) {
+      t.url = st.url;
+      t.restore = { y: Number(st.y) || 0, t: Number(st.t) || 0 };
+    }
+    t.lazy = true; t.pending = null; t.id = --lazySeq; t.loading = false; t.asleep = true; t.audible = false; t.media = false; t.muted = false;
     try { await invoke("close_tab", { id: old }); } catch (_) {}
     render();
   }
@@ -1845,7 +1944,7 @@
     const limit = (typeof mins === "number" ? mins : 15) * 60000;
     const now = Date.now();
     for (const t of tabs) {
-      if (t.lazy || t.pending || t.private || t.pinned || t.id === activeId || t.audible) continue;
+      if (t.lazy || t.pending || t.sleeping || t.private || t.pinned || t.id === activeId || t.audible || t.media) continue;
       if (!t.url || isHome(t.url) || isBlank(t.url) || !/^https?:/.test(t.url)) continue;
       if (inSidebar(t.url)) continue;
       if (now - (t.lastActive || now) < limit) continue;
@@ -1853,7 +1952,8 @@
     }
   }
   setInterval(sleepTick, 30000);
-  listen("tab-audio", ({ payload }) => { const t = tabs.find((x) => x.id === payload.id); if (t) t.audible = !!payload.playing; });
+  listen("tab-audio", ({ payload }) => { const t = tabs.find((x) => x.id === payload.id); if (t && t.audible !== !!payload.playing) { t.audible = !!payload.playing; render(); } });
+  listen("tab-media", ({ payload }) => { const t = tabs.find((x) => x.id === payload.id); if (t) t.media = !!payload.on; });
 
   function render() {
     const wrap = $("#tabs");
@@ -1880,6 +1980,9 @@
     const wantHome = onHome && cur.private ? "home.html?p=1" : "home.html";
     const hf = $("#homeframe");
     if (onHome && hf.getAttribute("src") !== wantHome) hf.setAttribute("src", wantHome);
+    // Accueil partagé entre les onglets : champ de recherche vidé pour chaque nouvel onglet.
+    if (onHome && homeShownFor !== cur.id) { try { hf.contentWindow.postMessage({ tweaxReset: true }, location.origin); } catch (_) {} }
+    homeShownFor = onHome ? cur.id : null;
     const mode = cur ? (onHome ? "h" : "n") + cur.id : "";
     if (cur) cur.lastActive = Date.now();
     if (cur && cur.lazy && !onHome && !onMusic) {
@@ -1893,9 +1996,12 @@
       if (!settings && !afillOpen && overlays.size === 0) invoke(onHome || onMusic ? "hide_all_tabs_cmd" : "switch_tab", onHome || onMusic ? {} : { id: cur.id }).catch(() => {});
     }
     updateStar();
-    refreshKey();
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(refreshKey, 200);
     saveSession();
   }
+  let keyTimer = 0;
+  let homeShownFor = null;
 
   let saveTimer = 0;
   function saveSession() {
@@ -1903,7 +2009,7 @@
     saveTimer = setTimeout(() => {
       const list = tabs.filter((t) => !t.private);
       const ai = list.findIndex((t) => t.id === activeId);
-      store.set("session", { tabs: list.map((t) => ({ url: isHome(t.url) ? "" : t.url, pinned: !!t.pinned })), active: Math.max(0, ai) });
+      store.set("session", { tabs: list.map((t) => ({ url: isHome(t.url) ? "" : t.url, pinned: !!t.pinned, ...(t.lazy && t.restore ? { r: t.restore } : {}) })), active: Math.max(0, ai) });
     }, 400);
   }
 
@@ -1939,14 +2045,19 @@
   }
 
   function tabMenu(t) {
+    const web = /^https?:/i.test(t.url || "") && !isHome(t.url);
     const items = [
       [t.pinned ? "Désépingler l’onglet" : "Épingler l’onglet", () => setPinned(t.id, !t.pinned)],
       ["Dupliquer", () => newTab(isHome(t.url) ? undefined : t.url, { private: t.private })],
       ["Recharger", () => t.lazy || tabCmd("reload", { id: t.id })],
-      null,
-      ["Fermer l’onglet", () => closeTab(t.id)],
     ];
+    if (web) items.push(["Copier l’adresse", () => navigator.clipboard.writeText(t.url).catch(() => {})]);
+    if (!t.lazy && (t.audible || t.muted)) items.push([t.muted ? "Réactiver le son" : "Couper le son", () => toggleMute(t)]);
+    if (web && !t.lazy && !t.private && t.id !== activeId) items.push(["Mettre en veille maintenant", () => sleepTab(t)]);
+    items.push(null, ["Fermer l’onglet", () => closeTab(t.id)]);
     if (tabs.length > 1) items.push(["Fermer les autres onglets", async () => { for (const o of tabs.slice()) if (o.id !== t.id && !o.pinned) await closeTab(o.id); }]);
+    const after = tabs.slice(tabs.indexOf(t) + 1).filter((o) => !o.pinned);
+    if (after.length) items.push(["Fermer les onglets à droite", async () => { for (const o of after) await closeTab(o.id); }]);
     return items;
   }
 
@@ -2130,6 +2241,9 @@
     { id: "reopen", label: "Rouvrir l’onglet fermé", defs: ["ctrl+shift+t"], run: reopenTab },
     { id: "next", label: "Onglet suivant", defs: ["ctrl+tab"], run: () => cycleTab(1) },
     { id: "prev", label: "Onglet précédent", defs: ["ctrl+shift+tab"], run: () => cycleTab(-1) },
+    { id: "moveleft", label: "Déplacer l’onglet à gauche", defs: ["ctrl+shift+pageup"], run: () => moveTab(-1) },
+    { id: "moveright", label: "Déplacer l’onglet à droite", defs: ["ctrl+shift+pagedown"], run: () => moveTab(1) },
+    { id: "mute", label: "Couper / réactiver le son de l’onglet", defs: ["ctrl+m"], run: () => { const t = curTab(); if (t) toggleMute(t); } },
     { id: "addr", label: "Barre d’adresse", defs: ["ctrl+l"], run: () => urlInput.focus() },
     { id: "fav", label: "Ajouter aux favoris", defs: ["ctrl+d"], run: toggleBookmark },
     { id: "find", label: "Rechercher dans la page", defs: ["ctrl+f"], run: () => { const t = curTab(); if (t && !t.lazy && !isHome(t.url)) invoke("find_in_page", { id: t.id }); } },
@@ -2192,17 +2306,32 @@
     if (typeof u === "string" && /^(https?|file):/i.test(u) && activeId !== null) tabCmd("navigate", { id: activeId, url: u });
   });
 
+  let histTimer = 0;
+  const saveHistory = () => { clearTimeout(histTimer); histTimer = setTimeout(() => store.set("history", history), 800); };
+  function addHistory(t) {
+    if (t.private || !/^https?:/.test(t.url) || isHome(t.url) || (history.length && history[history.length - 1].url === t.url)) return;
+    history.push({ url: t.url, title: t.pageTitle && t.pageTitleUrl === t.url ? t.pageTitle : host(t.url), t: Date.now() });
+    if (history.length > 2000) history = history.slice(-2000);
+    saveHistory();
+    if (panel && panel.kind === "history") renderPanel();
+  }
+
   listen("tab-updated", ({ payload }) => {
     const t = tabs.find((x) => x.id === payload.id);
     if (!t) return;
     t.url = payload.url;
     t.loading = payload.loading;
-    if (!payload.loading && !t.private && /^https?:/.test(t.url) && !isHome(t.url) && (!history.length || history[history.length - 1].url !== t.url)) {
-      history.push({ url: t.url, title: t.pageTitle && t.pageTitleUrl === t.url ? t.pageTitle : host(t.url), t: Date.now() });
-      if (history.length > 2000) history = history.slice(-2000);
-      store.set("history", history);
-      if (panel && panel.kind === "history") renderPanel();
-    }
+    if (!payload.loading) addHistory(t);
+    render();
+  });
+
+  // Changement d'adresse sans rechargement (YouTube, réseaux sociaux…) : sans ça,
+  // l'onglet gardait l'ancienne adresse et se rouvrait sur la mauvaise page.
+  listen("tab-url", ({ payload }) => {
+    const t = tabs.find((x) => x.id === payload.id);
+    if (!t || !payload.url || t.url === payload.url) return;
+    t.url = payload.url;
+    if (!t.loading) addHistory(t);
     render();
   });
 
@@ -2216,7 +2345,7 @@
     const last = history[history.length - 1];
     if (last && last.url === t.url && last.title !== payload.title) {
       last.title = payload.title;
-      store.set("history", history);
+      saveHistory();
       if (panel && panel.kind === "history") renderPanel();
     }
   });
@@ -2296,7 +2425,7 @@
     ]);
     const sess = store.get("session", null);
     if (store.get("restoreSession", true) && sess && Array.isArray(sess.tabs) && sess.tabs.length) {
-      for (const t of sess.tabs) lazyTab(t.url, t.pinned);
+      for (const t of sess.tabs) { const lt = lazyTab(t.url, t.pinned); if (t.r && typeof t.r === "object") lt.restore = { y: Number(t.r.y) || 0, t: Number(t.r.t) || 0 }; }
       const target = tabs[Math.min(sess.active || 0, tabs.length - 1)];
       if (target) activate(target.id);
     } else {

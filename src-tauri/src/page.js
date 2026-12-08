@@ -346,32 +346,122 @@
     }
   }, true);
 
-  // Signale à Tweax si la page joue du son ou utilise le micro/la caméra (pour ne pas la mettre en veille).
+  const signal = (kind, v) => {
+    const prev = document.title;
+    document.title = "\u200btweax-" + kind + ":" + v + ":" + Date.now();
+    setTimeout(() => { document.title = prev; }, 0);
+  };
+
+  // Micro / caméra actifs : l'onglet ne doit pas être mis en veille. (Le son est
+  // suivi directement par le moteur.) On ne surveille que si la page en a demandé.
   {
     const streams = new Set();
+    let timer = 0, last = 0;
+    const poll = () => {
+      let on = false;
+      for (const st of streams) {
+        if (st.getTracks().some((t) => t.readyState === "live")) on = true;
+        else streams.delete(st);
+      }
+      const v = on ? 1 : 0;
+      if (v !== last) { last = v; signal("media", v); }
+      if (!streams.size) { clearInterval(timer); timer = 0; }
+    };
     try {
       const md = navigator.mediaDevices;
       if (md && md.getUserMedia) {
         const gum = md.getUserMedia.bind(md);
-        md.getUserMedia = (...a) => gum(...a).then((st) => { streams.add(st); return st; });
+        md.getUserMedia = (...a) => gum(...a).then((st) => {
+          streams.add(st);
+          if (!timer) timer = setInterval(poll, 4000);
+          poll();
+          return st;
+        });
       }
     } catch (_) {}
-    let lastAudio = -1;
-    const poll = () => {
-      let on = false;
-      try {
-        for (const m of document.querySelectorAll("video,audio")) {
-          if (!m.paused && !m.ended && !m.muted && m.volume > 0 && m.readyState > 2) { on = true; break; }
-        }
-        if (!on) for (const st of streams) if (st.getTracks().some((t) => t.readyState === "live")) { on = true; break; }
-      } catch (_) {}
-      const v = on ? 1 : 0;
-      if (v === lastAudio) return;
-      lastAudio = v;
-      const prev = document.title;
-      document.title = "\u200btweax-audio:" + v + ":" + Date.now();
-      setTimeout(() => { document.title = prev; }, 0);
+  }
+
+  // État de la page, lu par Tweax juste avant la mise en veille de l'onglet.
+  const mainVideo = () => {
+    let best = null;
+    for (const v of document.querySelectorAll("video")) {
+      if (!(v.duration > 0) || !isFinite(v.duration)) continue;
+      const r = v.getBoundingClientRect();
+      if (!best || r.width * r.height > best.area) best = { v, area: r.width * r.height };
+    }
+    return best && best.v;
+  };
+  window.__tweaxState = () => {
+    const se = document.scrollingElement || document.documentElement;
+    const v = mainVideo();
+    return {
+      url: location.href,
+      y: Math.round(window.scrollY || (se && se.scrollTop) || 0),
+      t: v && v.currentTime > 2 ? Math.floor(v.currentTime) : 0,
     };
-    setInterval(poll, 4000);
+  };
+
+  // Retour d'un onglet mis en veille : on remet la page là où on l'avait laissée.
+  {
+    const R = cfg.restore;
+    const same = (a, b) => String(a || "").replace(/#.*$/, "").replace(/\/$/, "") === String(b || "").replace(/#.*$/, "").replace(/\/$/, "");
+    let first = true;
+    try {
+      if (R && sessionStorage.getItem("__tweax_restored") === R.url) first = false;
+      else if (R) sessionStorage.setItem("__tweax_restored", R.url);
+    } catch (_) {}
+    if (R && first && same(R.url, location.href)) {
+      let stop = false;
+      const cancel = () => { stop = true; };
+      for (const ev of ["wheel", "keydown", "touchstart", "mousedown"]) addEventListener(ev, cancel, { once: true, capture: true, passive: true });
+      if (R.y > 0) {
+        try { history.scrollRestoration = "manual"; } catch (_) {}
+        let n = 0, ok = 0;
+        // La page grandit pendant le chargement (images, contenu chargé ensuite) :
+        // on réessaie jusqu'à atteindre la bonne position, puis on vérifie encore un peu.
+        const tick = () => {
+          if (stop || n++ > 60) return;
+          window.scrollTo(0, R.y);
+          if (Math.abs(window.scrollY - R.y) <= 2) ok++;
+          if (ok < 6) setTimeout(tick, 200);
+        };
+        if (document.readyState === "loading") addEventListener("DOMContentLoaded", tick, { once: true }); else tick();
+      }
+      if (R.t > 0 && !/(^|\.)youtube\.com$/.test(location.hostname)) {
+        let n = 0;
+        const seek = () => {
+          if (stop || n++ > 40) return;
+          const v = mainVideo();
+          if (v && v.readyState >= 1 && v.duration > R.t) { v.currentTime = R.t; return; }
+          setTimeout(seek, 500);
+        };
+        setTimeout(seek, 500);
+      }
+    }
+  }
+
+  // YouTube : en plein écran, la molette faisait défiler la page du lecteur
+  // (suggestions sous la vidéo). On la bloque tant que la vidéo est en plein écran.
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    const css = document.createElement("style");
+    css.textContent = ".ytp-fullscreen-grid,.ytp-fullscreen-grid-stills-container,.ytp-fullerscreen-edu-button{display:none!important}";
+    const addCss = () => { if (!css.isConnected) (document.head || document.documentElement).appendChild(css); };
+    if (document.readyState === "loading") addEventListener("DOMContentLoaded", addCss, { once: true }); else addCss();
+    const block = (e) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const blockKeys = (e) => {
+      if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    document.addEventListener("fullscreenchange", () => {
+      const on = !!document.fullscreenElement;
+      for (const [ev, fn] of [["wheel", block], ["keydown", blockKeys]]) {
+        if (on) window.addEventListener(ev, fn, { capture: true, passive: false });
+        else window.removeEventListener(ev, fn, { capture: true });
+      }
+      if (on) window.scrollTo(0, 0);
+    });
   }
 })();

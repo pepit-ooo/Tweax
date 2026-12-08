@@ -59,6 +59,8 @@ const COMMANDS: &[&str] = &[
     "vault_audit",
     "vault_matches",
     "vault_autofill",
+    "set_muted",
+    "capture_tab",
 ];
 
 fn main() {

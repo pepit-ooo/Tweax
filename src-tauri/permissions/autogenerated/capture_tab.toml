@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-capture-tab"
+description = "Enables the capture_tab command without any pre-configured scope."
+commands.allow = ["capture_tab"]
+
+[[permission]]
+identifier = "deny-capture-tab"
+description = "Denies the capture_tab command without any pre-configured scope."
+commands.deny = ["capture_tab"]

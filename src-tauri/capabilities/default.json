@@ -59,6 +59,8 @@
     "allow-vault-change-master",
     "allow-vault-audit",
     "allow-vault-matches",
-    "allow-vault-autofill"
+    "allow-vault-autofill",
+    "allow-set-muted",
+    "allow-capture-tab"
   ]
 }
