@@ -54,11 +54,22 @@
 
   if (/(^|\.)youtube(-nocookie)?\.com$/i.test(location.hostname)) {
     const AD_KEYS = ["adPlacements", "playerAds", "adSlots", "adBreakHeartbeatParams"];
+    // Avertissement « bloqueurs de publicité non autorisés » : YouTube l'envoie dans
+    // auxiliaryUi.messageRenderers.enforcementMessageViewModel. On le retire de la
+    // réponse : la fenêtre ne s'ouvre jamais (et ne bloque donc plus le défilement).
+    const dropWarn = (o) => {
+      const mr = o && o.auxiliaryUi && o.auxiliaryUi.messageRenderers;
+      if (mr && typeof mr === "object" && "enforcementMessageViewModel" in mr) { try { delete mr.enforcementMessageViewModel; } catch (_) {} }
+    };
     const prune = (o) => {
       if (!o || typeof o !== "object") return o;
       for (const k of AD_KEYS) if (k in o) { try { delete o[k]; } catch (_) {} }
+      dropWarn(o);
       const pr = o.playerResponse;
-      if (pr && typeof pr === "object") for (const k of AD_KEYS) if (k in pr) { try { delete pr[k]; } catch (_) {} }
+      if (pr && typeof pr === "object") {
+        for (const k of AD_KEYS) if (k in pr) { try { delete pr[k]; } catch (_) {} }
+        dropWarn(pr);
+      }
       return o;
     };
 
@@ -92,7 +103,7 @@
     } catch (_) {}
 
     const SKIP = ".ytp-ad-skip-button,.ytp-ad-skip-button-modern,button.ytp-skip-ad-button,.ytp-ad-skip-button-container button";
-    const EXTRA_CSS = "ytd-rich-item-renderer:has(ytd-ad-slot-renderer),ytd-enforcement-message-view-model,tp-yt-iron-overlay-backdrop.opened{display:none!important}";
+    const EXTRA_CSS = "ytd-rich-item-renderer:has(ytd-ad-slot-renderer),ytd-enforcement-message-view-model,tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),tp-yt-iron-overlay-backdrop.opened{display:none!important}";
     try {
       const extra = new CSSStyleSheet();
       extra.replaceSync(EXTRA_CSS);
@@ -130,11 +141,18 @@
         // La fenêtre « bloqueur de pub » de YouTube verrouille le défilement de toute la
         // page tant qu'elle est ouverte : la masquer ne suffit pas, il faut la fermer.
         const dlg = warn.closest("tp-yt-paper-dialog");
+        const y = window.scrollY;
         if (dlg) {
-          try { if (typeof dlg.close === "function") dlg.close(); else dlg.opened = false; } catch (_) {}
+          // Ouverte, elle ramène la page à sa position d'ouverture à chaque défilement.
+          try { dlg.scrollAction = "none"; } catch (_) {}
+          try { dlg.restoreFocusOnClose = false; } catch (_) {}
+          try { if (typeof dlg.close === "function") dlg.close(); dlg.opened = false; } catch (_) {}
           dlg.style.display = "none";
+          // Si YouTube la garde ouverte malgré tout, on la retire de la page.
+          setTimeout(() => { try { if (dlg.opened || dlg.hasAttribute("opened")) dlg.remove(); } catch (_) {} }, 300);
         }
         warn.remove();
+        if (window.scrollY !== y) window.scrollTo(0, y);
         document.querySelectorAll("tp-yt-iron-overlay-backdrop").forEach((e) => e.remove());
         try { document.body.style.overflow = ""; document.documentElement.style.overflow = ""; } catch (_) {}
         if (video && video.paused) { try { video.play(); } catch (_) {} }
