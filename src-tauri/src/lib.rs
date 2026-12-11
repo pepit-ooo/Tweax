@@ -1,6 +1,7 @@
 mod vault;
 mod adblock_native;
 mod native;
+mod extensions;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -441,6 +442,7 @@ async fn new_tab(
     let mut builder = WebviewBuilder::new(format!("tab-{id}"), target)
         .initialization_script(page_script(clean_restore(restore).as_ref()))
         .incognito(private)
+        .browser_extensions_enabled(true)
         .on_document_title_changed(move |_wv, title| {
             if let Some(rest) = title.strip_prefix("\u{200b}tweax-key:") {
                 let combo = rest.rsplit_once(':').map(|(c, _)| c).unwrap_or(rest);
@@ -546,6 +548,7 @@ async fn new_tab(
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(cw, ch))
         .map_err(|e| e.to_string())?;
     adblock_native::install(&wv, current_host);
+    extensions::apply(&wv);
     let ev_handle = app.clone();
     native::install(&wv, move |ev| match ev {
         native::TabEvent::Url(url) => {
@@ -604,8 +607,10 @@ async fn capture_tab(app: AppHandle, id: u32) -> Result<Option<serde_json::Value
 }
 
 #[tauri::command]
-async fn set_adblock(app: AppHandle, enabled: bool, allow: Option<Vec<String>>) -> Result<(), String> {
+async fn set_adblock(app: AppHandle, enabled: bool, allow: Option<Vec<String>>, ublock: Option<bool>) -> Result<(), String> {
     ADBLOCK.store(enabled, Ordering::SeqCst);
+    let ublock_on = enabled && ublock.unwrap_or(true);
+    let ublock_changed = extensions::UBLOCK.swap(ublock_on, Ordering::SeqCst) != ublock_on;
     let list: Vec<String> = allow
         .unwrap_or_default()
         .into_iter()
@@ -623,6 +628,9 @@ async fn set_adblock(app: AppHandle, enabled: bool, allow: Option<Vec<String>>) 
     for (label, wv) in app.webviews() {
         if label.starts_with("tab-") {
             let _ = wv.eval(&script);
+        }
+        if ublock_changed && (label.starts_with("tab-") || label.starts_with("panel-")) {
+            extensions::apply(&wv);
         }
     }
     Ok(())
@@ -965,6 +973,7 @@ async fn mini_open(app: AppHandle) -> Result<bool, String> {
     };
     tauri::WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("mini.html".into()))
         .title("Tweax Musique")
+        .browser_extensions_enabled(true)
         .inner_size(MINI_W, MINI_H)
         .position(x, y)
         .resizable(false)
@@ -1119,7 +1128,8 @@ async fn show_web_panel(app: AppHandle, key: String, url: String) -> Result<(), 
                     if is_app_url(&target) {
                         return Err("adresse interdite pour un panneau".into());
                     }
-                    let mut b = WebviewBuilder::new(label, WebviewUrl::External(target))
+                    let mut b = WebviewBuilder::new(label.clone(), WebviewUrl::External(target))
+                        .browser_extensions_enabled(true)
                         .on_navigation(|u| !is_app_url(u));
                     if let Some(dir) = profile_dir(&app) {
                         b = b.data_directory(dir);
@@ -1130,6 +1140,9 @@ async fn show_web_panel(app: AppHandle, key: String, url: String) -> Result<(), 
                 LogicalSize::new(r.2, r.3),
             )
             .map_err(|e| e.to_string())?;
+        if let Some(wv) = app.get_webview(&label) {
+            extensions::apply(&wv);
+        }
     }
     layout_visible(&app);
     Ok(())
@@ -1340,6 +1353,7 @@ pub fn run() {
 
             window.add_child(
                 WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
+                    .browser_extensions_enabled(true)
                     .transparent(cfg!(target_os = "windows")),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(size.width, size.height),

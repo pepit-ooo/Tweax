@@ -1238,7 +1238,7 @@
     const h = String(v || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[\/?#].*$/, "").replace(/^www\./, "");
     return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? h : "";
   };
-  const adblockSync = () => invoke("set_adblock", { enabled: store.get("adblock", false), allow: store.get("adblockAllow", []) }).catch(() => {});
+  const adblockSync = () => invoke("set_adblock", { enabled: store.get("adblock", false), allow: store.get("adblockAllow", []), ublock: store.get("ublock", true) }).catch(() => {});
   const syncDownloads = () => invoke("set_downloads", { dir: store.get("dlDir", "") || null, ask: store.get("dlAsk", false) }).catch(() => {});
   const isBlank = (u) => u === "about:blank";
   const newTabTarget = () => {
@@ -1490,10 +1490,15 @@
       const st = document.createElement("div");
       st.className = "stack";
       st.appendChild(toggleRow("Bloquer les publicités", "Agit sur les nouveaux onglets.", store.get("adblock", false), (v) => { store.set("adblock", v); adblockSync(); renderSettings(); }));
+      if (store.get("adblock", false)) {
+        st.appendChild(toggleRow("Filtres uBlock Origin Lite", "Listes EasyList, EasyPrivacy et uBlock, en plus du bloqueur de Tweax. S'applique tout de suite à tous les onglets.", store.get("ublock", true), (v) => { store.set("ublock", v); adblockSync(); renderSettings(); }));
+      }
       body.appendChild(st);
 
       grp("Exceptions");
-      hint("Les publicités restent autorisées sur ces sites après rechargement de la page.");
+      hint(store.get("adblock", false) && store.get("ublock", true)
+        ? "Le bloqueur de Tweax laisse passer les publicités sur ces sites après rechargement de la page. Les filtres uBlock Origin Lite, eux, continuent de s'appliquer : désactivez-les pour autoriser complètement un site."
+        : "Les publicités restent autorisées sur ces sites après rechargement de la page.");
       const allow = store.get("adblockAllow", []);
       if (!allow.length) body.insertAdjacentHTML("beforeend", '<div class="empty">Aucune exception.</div>');
       for (const h of allow) body.appendChild(plainItem(h, "", [{ icon: ICONS.close, title: "Supprimer", fn: () => { store.set("adblockAllow", allow.filter((x) => x !== h)); adblockSync(); renderSettings(); } }]));

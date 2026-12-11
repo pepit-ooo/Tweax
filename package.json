@@ -2,9 +2,10 @@
   "name": "tweax",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "fetch-ubol": "node scripts/fetch-ubol.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
