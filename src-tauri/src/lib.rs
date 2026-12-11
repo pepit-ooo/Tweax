@@ -29,6 +29,8 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 static ADBLOCK: AtomicBool = AtomicBool::new(false);
 static KEYS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static ALLOW: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Exceptions déjà transmises à uBlock Origin Lite pendant cette session.
+static UBOL_SYNCED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 static PROFILE: Mutex<String> = Mutex::new(String::new());
 static DL_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static DL_ASK: AtomicBool = AtomicBool::new(false);
@@ -622,6 +624,16 @@ async fn set_adblock(app: AppHandle, enabled: bool, allow: Option<Vec<String>>, 
         "window.__tweaxAllow = {};window.__tweaxAdSync && window.__tweaxAdSync();",
         serde_json::to_string(&list).map_err(|e| e.to_string())?
     );
+    // Les exceptions valent aussi pour uBlock Origin Lite : on ne les lui
+    // retransmet que si elles ont changé (ou s'il vient d'être activé).
+    if let Ok(mut last) = UBOL_SYNCED.lock() {
+        if !ublock_on {
+            *last = None;
+        } else if last.as_ref() != Some(&list) {
+            *last = Some(list.clone());
+            extensions::sync_allow(&app, profile_dir(&app), list.clone());
+        }
+    }
     if let Ok(mut a) = ALLOW.lock() {
         *a = list;
     }

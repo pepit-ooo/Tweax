@@ -1497,7 +1497,7 @@
 
       grp("Exceptions");
       hint(store.get("adblock", false) && store.get("ublock", true)
-        ? "Le bloqueur de Tweax laisse passer les publicités sur ces sites après rechargement de la page. Les filtres uBlock Origin Lite, eux, continuent de s'appliquer : désactivez-les pour autoriser complètement un site."
+        ? "Les publicités ne sont plus bloquées sur ces sites, ni par Tweax ni par uBlock Origin Lite. Rechargez la page pour que ça s'applique."
         : "Les publicités restent autorisées sur ces sites après rechargement de la page.");
       const allow = store.get("adblockAllow", []);
       if (!allow.length) body.insertAdjacentHTML("beforeend", '<div class="empty">Aucune exception.</div>');
